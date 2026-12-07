@@ -53,7 +53,7 @@ wm title . "icobra"
 wm geometry . ${WMain}x$HMain+$XMain+$YMain	;# widthxheight+offsetx+offsety
 update
 
-set iversion "iCobra Version 1.2";	# was 2015.10.16
+set iversion "iCobra Version 1.3";	# oct 31, 2026
 set version  "Cobra Version unknown";	# updated below
 set Unix 1;				# updated below
 set COBRA cobra;			# background tool
@@ -5253,21 +5253,34 @@ proc patterns_panel {nrm pn} {
 			ttk::frame .patterns.main.c.frWidgets -borderwidth 1 -relief solid -width 340 -height 700
 	}	}
 
-	catch {
-		if {$nrm == $pmap($pn)} {
-			return 0	;# returns value from catch
-		}
-	} emsg
+#### replacement for commented out block:
 
-	if {"$emsg" == "0" && [winfo exists .patterns.main.c.frWidgets] } {
-		for {set tval 0} {$tval <= $nrpat} {incr tval} {
-			if {$tval == $pnm2nr($pn)} {
-				return		;# entry exists
-	}	}	}
+	if {[info exists pmap($pn)] && [info exists pnm2nr($pn)]} {
+		set old .patterns.main.c.frWidgets.b$pnm2nr($pn)
+		if {$nrm == $pmap($pn) && [winfo exists $old]} {
+			return			;# entry exists and is still on screen
+		}
+		catch { destroy $old }		;# stale or changed: rebuild it below
+	}
+
+#### end replacement
+
+####	catch {
+####		if {$nrm == $pmap($pn)} {
+####			return 0	;# returns value from catch
+####		}
+####	} emsg
+####
+####	if {"$emsg" == "0" && [winfo exists .patterns.main.c.frWidgets] } {
+####		for {set tval 0} {$tval <= $nrpat} {incr tval} {
+####			if {$tval == $pnm2nr($pn)} {
+####				return		;# entry exists
+####	}	}	}
 
 	catch {
 		incr nrpat
 		set nh [expr {40*$nrpat}]
+
 
 		# puts "create .patterns.main.c.frWidgets.b$nrpat -- $pn"
 
@@ -5278,7 +5291,6 @@ proc patterns_panel {nrm pn} {
 		ttk::button .patterns.main.c.frWidgets.b$nrpat \
 			-style My.TButton -text "$pn ($nrm patterns)" \
 			-command "pat_show $pn $nrm $nrpat"
-
 		pack .patterns.main.c.frWidgets .patterns.main.c.frWidgets.b$nrpat \
 			-anchor w \
 			-side top -fill x -expand yes
@@ -5296,6 +5308,9 @@ proc patterns_panel {nrm pn} {
 		if {[info exists ptitle($pn)]} {
 		  .patterns.main.c.frWidgets.b$nrpat configure \
 			-text "$pn ($nrm patterns) :: $ptitle($pn)"
+		} else {
+		  .patterns.main.c.frWidgets.b$nrpat configure \
+			-text "$pn ($nrm patterns) :: No Description"
 		}
 	} emsg
 
@@ -5448,9 +5463,15 @@ proc smart_action {} {
 	# delete older patterns entries with the same name $sn
 	catch {
 		set n $pnm2nr($sn)
-		if {[winfo exists .patterns.main.b$n]} {
-			destroy .patterns.main.b$n
-	}	}
+### replacement for commented out section
+		if {[winfo exists .patterns.main.c.frWidgets.b$n]} {
+			destroy .patterns.main.c.frWidgets.b$n
+		}
+### end of replacement
+###		if {[winfo exists .patterns.main.b$n]} {
+###			destroy .patterns.main.b$n
+###		}
+	}
 
 	array set pn2pe "$sn \"$pn\""
 	
@@ -5588,10 +5609,78 @@ proc smart_panel {} {
 	bind .smart.d.mark <Return> "smart_action"
 }
 
+#### added
+
+# remove one menu entry and forget everything about it
+proc patterns_forget {pn} {
+	global pmap pnm2nr ptitle
+	if {[info exists pnm2nr($pn)]} {
+		catch { destroy .patterns.main.c.frWidgets.b$pnm2nr($pn) }
+	}
+	unset -nocomplain pmap($pn) pnm2nr($pn) ptitle($pn)
+}
+
+proc patterns_resize {} {
+	global Wpatternmatch Xpatternmatch Ypatternmatch
+	if {![winfo exists .patterns]} { return }
+	set n [llength [array names ::pnm2nr]]
+	if {$n < 1} { set n 1 }
+	if {$n < 14} {
+		wm geometry .patterns ${Wpatternmatch}x[expr {40*$n}]+${Xpatternmatch}+$Ypatternmatch
+	}
+	catch { .patterns.main.c configure -scrollregion [.patterns.main.c bbox all] }
+	update
+}
+
 proc do_query {which} {
+	global pnm2nr pn2pe
+
+	# 1. drop the menu entries of earlier checks
+	#    (sets defined by the Pattern Search box are recorded in pn2pe, so keep those)
+	foreach pn [array names pnm2nr] {
+		if {![info exists pn2pe($pn)]} { patterns_forget $pn }
+	}
+	catch { destroy .p_detail }
+
+	# 2. run the check; its output rebuilds the menu via patterns_panel
+	do_button ". $which; r"
+
+	# 3. drop untitled entries, including the last one (the old loop missed it)
+	foreach pn [array names pnm2nr] {
+		set b .patterns.main.c.frWidgets.b$pnm2nr($pn)
+		if {[winfo exists $b] && [string first "No Description" [$b cget -text]] > 0} {
+			patterns_forget $pn
+		}
+	}
+	patterns_resize
+}
+
+#### end addition
+
+proc do_query_old {which} {
 
 #	puts "here: $which"
 	do_button ". $which; r"
+
+	# gh added October 30, 2026
+	global nrpat ptitle
+
+#	puts "DONE $nrpat"
+
+	for {set i 0} { $i < $nrpat} { incr i} {
+		if { [winfo exists .patterns.main.c.frWidgets.b$i] } {
+		  catch {
+			set ct [.patterns.main.c.frWidgets.b$i cget -text]
+			set tc [string first "No Description" $ct]
+#			puts "==> $ct == $tc"
+			if {$tc > 0} {
+				destroy .patterns.main.c.frWidgets.b$i
+				update
+			}
+		  }
+		}
+	}
+# XXX
 }
 
 #### Startup
